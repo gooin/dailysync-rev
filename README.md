@@ -81,12 +81,24 @@ GARMIN_WELLNESS_MIGRATE_START_DAYS=0
 | `GARMIN_MIGRATE_START` / `GARMIN_MIGRATE_START_DEFAULT` | 从第几条活动开始迁移（1=最新一条，0 或不填=全部；断点续传时填上次迁到的序号） | 0 |
 | `GARMIN_MIGRATE_AUTO_PAGE` | 自动翻页开关：`true`/不填=自动翻页直到迁完；`false`=只跑一批（从 START 起 NUM 条，调试用） | true |
 | `GARMIN_SYNC_NUM` / `GARMIN_SYNC_NUM_DEFAULT` | 增量同步每页拉取的条数。同步是增量的：每次同步完成后把最后同步到的活动时间记录在 `db/garmin.db`，下次从该游标位置翻页取新增活动，一次新增任意多条都不会漏；只影响单次拉取条数，不再有"只检查最近 10 条"的限制 | 10 |
+| `GARMIN_CN_PERSONAL_API_KEY` / `GARMIN_CN_PERSONAL_API_KEY_DEFAULT` | 国区 Personal API Key（可选）。配置后国区作为**数据来源**时用 key 获取数据，见下文「使用 Personal API Key 获取数据」 | 空 |
+| `GARMIN_GLOBAL_PERSONAL_API_KEY` / `GARMIN_GLOBAL_PERSONAL_API_KEY_DEFAULT` | 国际区 Personal API Key（可选），用法同上 | 空 |
 | `GARMIN_SYNC_WELLNESS` / `GARMIN_SYNC_WELLNESS_DEFAULT` | Wellness 健康数据同步开关（`true`/`false`，默认关闭） | false |
 | `GARMIN_WELLNESS_SYNC_DAYS` / `GARMIN_WELLNESS_SYNC_DAYS_DEFAULT` | 日常同步时检查最近几天的健康数据 | 1 |
 | `GARMIN_WELLNESS_MIGRATE_DAYS` / `GARMIN_WELLNESS_MIGRATE_DAYS_DEFAULT` | 历史迁移健康数据天数（0 表示不迁移） | 0 |
 | `GARMIN_WELLNESS_MIGRATE_START_DAYS` / `GARMIN_WELLNESS_MIGRATE_START_DAYS_DEFAULT` | 历史健康数据迁移跳过的起始天数（0 表示从今天开始） | 0 |
 
 注意：`.env` 的值不要带引号或分号——`docker run --env-file` 不会剥引号、分号会被当成值的一部分（会变成错误密码或 NaN 参数）。
+
+### 使用 Personal API Key 获取数据（可选）
+Garmin 推出了 [Connect Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api)：在 Garmin Connect 网页的设置里创建个人 API Key（国区、国际区各自创建；创建时可选 30 天 / 90 天 / 180 天 / 1 年有效期，key 只显示一次）。配置后，**数据来源端**改用 key 获取活动列表和 FIT 文件，不再用账号密码登录来源端：
+
+- 优先级：配置了 key 就用 key；没配置 key 就和以前一样用账号密码登录；配置了但初始化失败（key 无效、已过期、被撤销，或网络、校验调用失败）时，会打印警告并回退到账号密码登录；此时如果来源区没有填写账号密码，会直接报错。
+- 方向要对应：国区 → 国际区只需要 `GARMIN_CN_PERSONAL_API_KEY`，国际区 → 国区只需要 `GARMIN_GLOBAL_PERSONAL_API_KEY`。
+- Personal API 只读：**目标端的上传仍然使用账号密码登录**，所以目标区的账号密码必须填写；来源区的账号密码只在 key 失效需要回退、或开启 Wellness 时才会用到（建议两个区都填写）。
+- Wellness 健康数据：Personal API 不提供 Wellness FIT 文件，开启 Wellness 时来源端仍会用账号密码登录。
+- Garmin 文档没有公布调用频率限制，程序对 429 / 5xx 做了有限次的退避重试。key 到期后需要重新创建。
+- 这些变量通过 `.env` 读取，本地运行和 Docker 都有效；仓库自带的 GitHub Actions workflow 目前没有透传它们，要在 Actions 里使用，需要自行在 workflow 的 `env:` 里加入对应的 secrets。
 
 ### 修改docker-compose.yml 文件
 

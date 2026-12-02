@@ -63,6 +63,12 @@ export const GARMIN_PASSWORD_DEFAULT = envOrDefault('GARMIN_PASSWORD', envOrDefa
 // 佳明国际区账号及密码
 export const GARMIN_GLOBAL_USERNAME_DEFAULT = envOrDefault('GARMIN_GLOBAL_USERNAME', envOrDefault('GARMIN_GLOBAL_USERNAME_DEFAULT', ''));
 export const GARMIN_GLOBAL_PASSWORD_DEFAULT = envOrDefault('GARMIN_GLOBAL_PASSWORD', envOrDefault('GARMIN_GLOBAL_PASSWORD_DEFAULT', ''));
+// 佳明 Personal API Key（只读，仅用于"源端"拉取活动列表和下载原始 FIT；上传目标端仍然走账号密码登录）
+// 配置了对应区域的 key 时，该区域作为源端优先使用 key；未配置则维持原有账号密码登录
+export const GARMIN_CN_PERSONAL_API_KEY_DEFAULT = envOrDefault('GARMIN_CN_PERSONAL_API_KEY', envOrDefault('GARMIN_CN_PERSONAL_API_KEY_DEFAULT', ''));
+export const GARMIN_GLOBAL_PERSONAL_API_KEY_DEFAULT = envOrDefault('GARMIN_GLOBAL_PERSONAL_API_KEY', envOrDefault('GARMIN_GLOBAL_PERSONAL_API_KEY_DEFAULT', ''));
+// 测试钩子：覆盖 Personal API 的 host（例如指向本地 mock 服务）；留空则按区域使用 Garmin 官方 host，正常使用不需要设置
+export const GARMIN_PERSONAL_API_BASE_URL_DEFAULT = envOrDefault('GARMIN_PERSONAL_API_BASE_URL', envOrDefault('GARMIN_PERSONAL_API_BASE_URL_DEFAULT', ''));
 // 佳明迁移数量配置
 export const GARMIN_MIGRATE_NUM_DEFAULT = envOrDefault('GARMIN_MIGRATE_NUM', envOrDefault('GARMIN_MIGRATE_NUM_DEFAULT', '100'));
 export const GARMIN_MIGRATE_START_DEFAULT = envOrDefault('GARMIN_MIGRATE_START', envOrDefault('GARMIN_MIGRATE_START_DEFAULT', '0'));
