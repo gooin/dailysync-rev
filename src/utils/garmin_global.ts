@@ -13,7 +13,13 @@ const core = require('@actions/core');
 import _ from 'lodash';
 import { getSessionFromDB, getSyncCursor, initDB, saveSessionToDB, setSyncCursor, updateSessionToDB } from './sqlite';
 import { getSessionFromEnv } from './garmin_session_env';
-import { migrateGarminWellnessByDateRange, syncGarminWellnessRecentDays } from './garmin_wellness';
+import {
+    getGarminWellnessMigrateDays,
+    isGarminWellnessSyncEnabled,
+    migrateGarminWellnessByDateRange,
+    syncGarminWellnessRecentDays,
+} from './garmin_wellness';
+import { getPersonalApiClient, hasPersonalApiKey, isPersonalApiClient } from './garmin_personal';
 
 const { GarminConnect } = require('@gooin/garmin-connect');
 
@@ -78,6 +84,45 @@ export const getGaminGlobalClient = async (): Promise<GarminClientType> => {
         console.error(err);
         core.setFailed(err);
     }
+};
+
+/**
+ * 获取国际区"源端"客户端（国际区作为源端时使用：只读拉取活动列表 / 下载原始 FIT）。
+ * - 配置了 GARMIN_GLOBAL_PERSONAL_API_KEY：优先使用 Personal API，不做账号密码登录
+ * - 未配置：与原有行为完全一致，直接走 getGaminGlobalClient()
+ * - 已配置但初始化失败（令牌交换被拒绝、网络错误等）：打印警告（不含密钥）；
+ *   有账号密码则回退到 getGaminGlobalClient()，没有则抛错
+ * 目标端始终使用 getGaminGlobalClient()，因为 Personal API 只读，无法上传。
+ */
+export const getGaminGlobalSourceClient = async (): Promise<GarminClientType> => {
+    if (!hasPersonalApiKey('GLOBAL')) {
+        return getGaminGlobalClient();
+    }
+
+    try {
+        const personalClient = await getPersonalApiClient('GLOBAL');
+        if (personalClient) {
+            return personalClient;
+        }
+    } catch (err) {
+        const reason = err?.message ?? String(err);
+        console.log(`Warn: GarminGlobal Personal API 初始化失败: ${reason}`);
+        if (_.isEmpty(GARMIN_GLOBAL_USERNAME) || _.isEmpty(GARMIN_GLOBAL_PASSWORD)) {
+            throw new Error(`国际区 Personal API 初始化失败，且未配置国际区账号密码，无法回退登录: ${reason}`);
+        }
+        console.log('Warn: GarminGlobal 回退到账号密码登录');
+    }
+    return getGaminGlobalClient();
+};
+
+// Wellness 下载依赖旧版登录接口（client.url / client.client.get），Personal API 没有对应接口：
+// 源端是 Personal API 客户端时，需要额外用账号密码登录一个旧版客户端；本来就是旧版客户端则直接复用
+const getGlobalWellnessSourceClient = async (sourceClient: GarminClientType): Promise<GarminClientType> => {
+    if (!isPersonalApiClient(sourceClient)) {
+        return sourceClient;
+    }
+    console.log('Garmin wellness: Personal API 不支持 Wellness 数据下载，国际区源端需要账号密码登录');
+    return getGaminGlobalClient();
 };
 
 export const migrateGarminGlobalActivities2GarminCN = async (
@@ -164,18 +209,20 @@ export const migrateGarminGlobalActivities2GarminCN = async (
 };
 
 export const migrateGarminGlobal2GarminCN = async (count = 200) => {
-    const clientGlobal = await getGaminGlobalClient();
+    const clientGlobal = await getGaminGlobalSourceClient();
     const clientCn = await getGaminCNClient();
 
     await migrateGarminGlobalActivities2GarminCN(clientGlobal, clientCn, count);
 };
 
 export const migrateAllGarminGlobal2GarminCN = async (count = 200) => {
-    const clientGlobal = await getGaminGlobalClient();
+    const clientGlobal = await getGaminGlobalSourceClient();
     const clientCn = await getGaminCNClient();
 
     await migrateGarminGlobalActivities2GarminCN(clientGlobal, clientCn, count);
-    await migrateGarminWellnessByDateRange(clientGlobal, clientCn);
+    // 只有真正要迁移 Wellness 时才需要旧版源端客户端（否则源端全程不做账号密码登录）
+    const wellnessClientGlobal = getGarminWellnessMigrateDays() > 0 ? await getGlobalWellnessSourceClient(clientGlobal) : clientGlobal;
+    await migrateGarminWellnessByDateRange(wellnessClientGlobal, clientCn);
 };
 
 export const syncGarminGlobalActivities2GarminCN = async (
@@ -259,15 +306,17 @@ export const syncGarminGlobalActivities2GarminCN = async (
 
 export const syncGarminGlobal2GarminCN = async () => {
     const clientCN = await getGaminCNClient();
-    const clientGlobal = await getGaminGlobalClient();
+    const clientGlobal = await getGaminGlobalSourceClient();
 
     await syncGarminGlobalActivities2GarminCN(clientGlobal, clientCN);
 };
 
 export const syncAllGarminGlobal2GarminCN = async () => {
     const clientCN = await getGaminCNClient();
-    const clientGlobal = await getGaminGlobalClient();
+    const clientGlobal = await getGaminGlobalSourceClient();
 
     await syncGarminGlobalActivities2GarminCN(clientGlobal, clientCN);
-    await syncGarminWellnessRecentDays(clientGlobal, clientCN);
+    // 只有 Wellness 同步开启时才需要旧版源端客户端（否则源端全程不做账号密码登录）
+    const wellnessClientGlobal = isGarminWellnessSyncEnabled() ? await getGlobalWellnessSourceClient(clientGlobal) : clientGlobal;
+    await syncGarminWellnessRecentDays(wellnessClientGlobal, clientCN);
 };
